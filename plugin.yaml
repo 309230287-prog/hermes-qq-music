@@ -1,0 +1,8 @@
+name: qq-music
+version: 0.1.0
+description: "QQ 音乐 mini player in the Hermes Desktop status bar: search songs and playlists, play with lyrics, daily recommendations, my playlists, VIP quality (320kbps/FLAC), QR-code login. Requires a QQ Music account; VIP songs need VIP. The login credential is stored in the plugin's own data directory."
+author: weis
+kind: standalone
+requires_hermes: ">=0.21.5"
+platforms:
+  - windows

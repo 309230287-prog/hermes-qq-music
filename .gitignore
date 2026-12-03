@@ -1,0 +1,16 @@
+# 登录凭证与本地数据（绝不入库）
+data/credential.json
+data/recent.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# 独立运行环境（46MB）
+runner/.venv/
+
+# 临时/日志
+*.log
+.DS_Store
+Thumbs.db

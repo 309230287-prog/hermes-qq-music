@@ -1,0 +1,8 @@
+{
+  "name": "qq-music",
+  "label": "QQ 音乐",
+  "description": "QQ Music backend: search, playable urls (standard/high/lossless/master/atmos), lyrics, WeChat QR login, playlists",
+  "icon": "Music",
+  "version": "0.1.0",
+  "api": "plugin_api.py"
+}
