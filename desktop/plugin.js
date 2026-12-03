@@ -501,6 +501,25 @@ function createPlayer(ctx) {
     ctx.storage.set('quality', q)
   }
 
+  // reload/禁用时彻底停掉本实例的音频与音频图，否则旧实例会在后台继续播
+  function dispose() {
+    try {
+      if (audio) {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+        audio = null
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      if (audioCtx && audioCtx.state !== 'closed') audioCtx.close()
+    } catch (e) { /* ignore */ }
+    audioCtx = null
+    analyser = null
+    visualSource = null
+    bins = null
+  }
+
   // 有恢复的队列 → 停在暂停态，点播放即可继续
   ;(() => {
     const q = queue.get()
@@ -513,7 +532,7 @@ function createPlayer(ctx) {
   return {
     queue, status, pos, dur, lyric, open, account, quality, mode, error,
     rest, playFrom, next, prev, toggle, seek, currentRow, refreshAccount, setQuality, cycleMode, readSpectrum, playNext, volume, muted, setVolume, toggleMute,
-    liked, toggleLike, removeAt, clearQueue, refreshLiked,
+    liked, toggleLike, removeAt, clearQueue, refreshLiked, dispose,
   }
 }
 
@@ -1080,8 +1099,13 @@ export default {
     const style = document.createElement('style')
     style.textContent = CSS
     document.head.append(style)
-    ctx.onDispose(() => style.remove())
     const player = createPlayer(ctx)
+    // 关键：reload/禁用时必须停掉本实例的音频，否则旧实例会在后台继续播放，
+    // 造成"听到下一首、界面显示上一首"的幽灵播放器现象
+    ctx.onDispose(() => {
+      try { player.dispose() } catch (e) { /* ignore */ }
+      try { style.remove() } catch (e) { /* ignore */ }
+    })
     void player.refreshAccount()
     void player.refreshLiked()
     ctx.register({
