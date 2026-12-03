@@ -21,8 +21,15 @@ from fastapi import APIRouter, Request
 router = APIRouter()
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
-RUNNER_PY = PLUGIN_DIR / "runner" / ".venv" / "Scripts" / "python.exe"
 API_PY = PLUGIN_DIR / "runner" / "api.py"
+
+# 优先用 Hermes 自己的 python —— 依赖由 plugin.yaml 的 python_dependencies 声明，
+# 安装时会被装进 Hermes 环境，这样用户一条命令就能装完，无需自建 venv。
+# 回退：老版本/手动部署时用的独立 venv。
+_venv_py = PLUGIN_DIR / "runner" / ".venv" / "Scripts" / "python.exe"
+RUNNER_PY = Path(sys.executable) if sys.executable else _venv_py
+if not RUNNER_PY.exists():
+    RUNNER_PY = _venv_py
 DATA_DIR = PLUGIN_DIR / "data"
 CRED_PATH = DATA_DIR / "credential.json"
 
@@ -32,11 +39,18 @@ CACHE_TTL = {"search": 120, "lyric": 600, "playlists": 30, "recommend": 300}
 
 
 def _min_env() -> dict:
-    """子进程最小环境：绝不带 PYTHONPATH，避免污染独立 venv。"""
-    keep = ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "WINDIR")
-    env = {k: os.environ[k] for k in keep if k in os.environ}
+    """子进程环境。
+
+    · 用 Hermes 自己的 python（正常安装）→ 直接继承环境变量：它的 site-packages
+      要靠 PYTHONPATH/PYTHONHOME 才找得到，剥掉会 ModuleNotFoundError。
+    · 回退到独立 venv（手动部署）→ 必须剥掉 PYTHONPATH，否则 gateway 的包会顶掉 venv 的。
+    """
+    env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    if RUNNER_PY != Path(sys.executable):
+        env.pop("PYTHONPATH", None)
+        env.pop("PYTHONHOME", None)
     return env
 
 
@@ -55,7 +69,7 @@ async def call_runner(cmd: str, *args, timeout: float = 25.0) -> dict:
 
     try:
         proc = await asyncio.create_subprocess_exec(
-            str(RUNNER_PY), "-E", "-X", "utf8", str(API_PY), cmd, *[str(a) for a in args],
+            str(RUNNER_PY), "-X", "utf8", str(API_PY), cmd, *[str(a) for a in args],
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=_min_env(),
@@ -103,6 +117,7 @@ async def health():
         "ok": True,
         "data": {
             "runner": RUNNER_PY.exists(),
+            "python": str(RUNNER_PY),
             "credential": cred,
             "plugin_dir": str(PLUGIN_DIR),
         },
