@@ -24,17 +24,30 @@
 
 ## 安装
 
-```bash
-hermes plugins install <你的用户名>/qq-music
+### 方式一：图形界面（推荐，一步到位）
+
+Hermes Desktop → **设置 → 插件 → 安装插件**，粘贴仓库地址：
+
+```
+309230287-prog/hermes-qq-music
 ```
 
-然后：
+安装器会自动装好 Python 依赖**并同步桌面 UI**（`reconcileDesktopPlugins`）。
 
-1. Hermes 里按 `Ctrl+K` → **Reload desktop plugins**
-2. 状态栏出现 **QQ 音乐** → 点开 → 账号 → 微信扫码登录
-3. 开听
+### 方式二：命令行
 
-依赖 `qqmusic-api-python` 由 `plugin.yaml` 的 `python_dependencies` 声明，Hermes 安装时自动装好。
+```bash
+hermes plugins install 309230287-prog/hermes-qq-music
+```
+
+然后重启一次 Hermes Desktop（启动时会把 `desktop/` 同步到 `desktop-plugins/`），再按 `Ctrl+K` → **Reload desktop plugins**。
+
+### 安装完之后
+
+1. 状态栏出现 **QQ 音乐** → 点开 → 账号 → 微信扫码登录
+2. 开听
+
+依赖 `qqmusic-api-python` 由 `plugin.yaml` 的 `python_dependencies` 声明，Hermes 自动装好。
 **实测零冲突**：只新增 10 个包，不升级/降级 Hermes 已有的任何包（pydantic / cryptography 均保持原版本）。
 
 ### 手动安装（开发用）
