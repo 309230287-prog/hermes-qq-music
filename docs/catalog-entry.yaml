@@ -1,0 +1,16 @@
+name: qq-music
+repo: https://github.com/309230287-prog/hermes-qq-music
+sha: 656bf5f7460fdee58aa962286bef7aa2c2eee8c1
+description: "QQ Music mini player in the Hermes Desktop status bar: search songs, playlists and artists, play with scrolling lyrics, five quality tiers (up to VIP lossless), favourites, recent plays, my playlists, artist pages, queue management (play next / remove / clear), volume, four playback modes (order, list loop, single loop, shuffle), a real-time spectrum visualiser and session restore. Requires a QQ Music account (WeChat or QQ QR login); the VIP quality tiers need an active membership. Disclosure — the login credential (musicid + musickey) is stored locally in the plugin's own data directory and is never sent anywhere except QQ Music's own API; playback stream URLs are fetched from QQ Music's CDN (ws.stream.qqmusic.qq.com); there is no telemetry and nothing else leaves the machine."
+maintainer: 309230287-prog
+tier: community
+category: desktop
+docs_url: https://github.com/309230287-prog/hermes-qq-music
+version: "0.1.0"
+platforms:
+  - windows
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []

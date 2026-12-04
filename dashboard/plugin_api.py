@@ -12,9 +12,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 import sys
 import time
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Request
 
@@ -23,13 +27,43 @@ router = APIRouter()
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
 API_PY = PLUGIN_DIR / "runner" / "api.py"
 
-# 优先用 Hermes 自己的 python —— 依赖由 plugin.yaml 的 python_dependencies 声明，
-# 安装时会被装进 Hermes 环境，这样用户一条命令就能装完，无需自建 venv。
-# 回退：老版本/手动部署时用的独立 venv。
+# 选 runner 解释器：**实测**哪个能 import qqmusic_api 就用哪个。
+#  · 独立 venv（手动部署/开发机）自包含，优先
+#  · 否则用 Hermes 自己的 python（依赖由 plugin.yaml 的 python_dependencies 装进它的环境）
+# 懒探测 + 缓存：不要在模块导入时跑子进程（会被插件加载超时影响）。
 _venv_py = PLUGIN_DIR / "runner" / ".venv" / "Scripts" / "python.exe"
-RUNNER_PY = Path(sys.executable) if sys.executable else _venv_py
-if not RUNNER_PY.exists():
-    RUNNER_PY = _venv_py
+_runner_py: Path | None = None
+
+
+def _can_import_qm(py: Path) -> bool:
+    try:
+        r = subprocess.run(
+            [str(py), "-c", "import qqmusic_api"],
+            capture_output=True, timeout=20, env=dict(os.environ),
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def runner_python() -> Path:
+    """返回能 import qqmusic_api 的解释器（懒探测，只探一次）。"""
+    global _runner_py
+    if _runner_py is not None:
+        return _runner_py
+    cands: list[Path] = []
+    if _venv_py.exists():
+        cands.append(_venv_py)
+    if sys.executable:
+        cands.append(Path(sys.executable))
+    for c in cands:
+        if c.exists() and _can_import_qm(c):
+            _runner_py = c
+            break
+    if _runner_py is None:
+        _runner_py = cands[0] if cands else _venv_py
+        logger.warning("qq-music: 没找到能 import qqmusic_api 的解释器，回退 %s", _runner_py)
+    return _runner_py
 DATA_DIR = PLUGIN_DIR / "data"
 CRED_PATH = DATA_DIR / "credential.json"
 
@@ -48,7 +82,8 @@ def _min_env() -> dict:
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
-    if RUNNER_PY != Path(sys.executable):
+    if runner_python() != Path(sys.executable):
+        # 用独立 venv 时必须隔离 gateway 注入的路径
         env.pop("PYTHONPATH", None)
         env.pop("PYTHONHOME", None)
     return env
@@ -56,8 +91,8 @@ def _min_env() -> dict:
 
 async def call_runner(cmd: str, *args, timeout: float = 25.0) -> dict:
     """调用独立 venv 里的 runner，返回 {"ok":..., "data"/"error":...}。"""
-    if not RUNNER_PY.exists():
-        return {"ok": False, "error": f"runner 环境缺失：{RUNNER_PY}"}
+    if not runner_python().exists():
+        return {"ok": False, "error": f"runner 环境缺失：{runner_python()}"}
 
     key = None
     ttl = CACHE_TTL.get(cmd)
@@ -69,7 +104,7 @@ async def call_runner(cmd: str, *args, timeout: float = 25.0) -> dict:
 
     try:
         proc = await asyncio.create_subprocess_exec(
-            str(RUNNER_PY), "-X", "utf8", str(API_PY), cmd, *[str(a) for a in args],
+            str(runner_python()), "-X", "utf8", str(API_PY), cmd, *[str(a) for a in args],
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=_min_env(),
@@ -116,8 +151,8 @@ async def health():
     return {
         "ok": True,
         "data": {
-            "runner": RUNNER_PY.exists(),
-            "python": str(RUNNER_PY),
+            "runner": runner_python().exists(),
+            "python": str(runner_python()),
             "credential": cred,
             "plugin_dir": str(PLUGIN_DIR),
         },
