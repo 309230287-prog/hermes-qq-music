@@ -274,7 +274,13 @@ function createPlayer(ctx) {
     // 1) 优先走 gateway 的插件路由（重启 gateway 后生效）
     try {
       const r = await ctx.rest(path, o)
-      if (r && typeof r === 'object' && (r.ok === true || r.ok === false)) return r
+      if (r && typeof r === 'object') {
+        // 兼容通道把响应又包了一层的情况：{ok:true, data:{ok:false, error}} → 解出内层
+        if (r.ok === true && r.data && typeof r.data === 'object' && r.data.ok === false) {
+          return r.data
+        }
+        if (r.ok === true || r.ok === false) return r
+      }
     } catch (e) { /* 路由未挂载时回退 */ }
     // 2) 回退：本地独立服务（server.py，8899）
     try {

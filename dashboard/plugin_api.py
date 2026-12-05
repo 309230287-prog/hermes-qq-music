@@ -91,8 +91,10 @@ def _min_env() -> dict:
 
 async def call_runner(cmd: str, *args, timeout: float = 25.0) -> dict:
     """调用独立 venv 里的 runner，返回 {"ok":..., "data"/"error":...}。"""
-    if not runner_python().exists():
-        return {"ok": False, "error": f"runner 环境缺失：{runner_python()}"}
+    # 探测子进程是同步的（可能耗时数秒），放到线程里，别卡住整个 API 事件循环
+    py = await asyncio.to_thread(runner_python)
+    if not py.exists():
+        return {"ok": False, "error": f"runner 环境缺失：{py}"}
 
     key = None
     ttl = CACHE_TTL.get(cmd)
@@ -104,13 +106,19 @@ async def call_runner(cmd: str, *args, timeout: float = 25.0) -> dict:
 
     try:
         proc = await asyncio.create_subprocess_exec(
-            str(runner_python()), "-X", "utf8", str(API_PY), cmd, *[str(a) for a in args],
+            str(py), "-X", "utf8", str(API_PY), cmd, *[str(a) for a in args],
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=_min_env(),
         )
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
+        # 只取消等待不会杀进程，必须显式终止，否则反复超时会堆积僵尸 python
+        try:
+            proc.kill()
+            await asyncio.wait_for(proc.wait(), timeout=5)
+        except Exception:
+            pass
         return {"ok": False, "error": f"调用超时（{timeout}s）"}
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
@@ -138,6 +146,14 @@ async def call_runner(cmd: str, *args, timeout: float = 25.0) -> dict:
     return payload
 
 
+def _as_int(value, default: int) -> int:
+    """把任意输入安全转 int —— 前端传 "abc"/None/[] 时不要 500。"""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 # ---------------------------------------------------------------- 路由 ------
 @router.get("/health")
 async def health():
@@ -148,11 +164,12 @@ async def health():
             cred = {"logged_in": bool(d.get("musicid") or d.get("musickey")), "musicid": d.get("musicid")}
         except Exception:
             pass
+    py = await asyncio.to_thread(runner_python)
     return {
         "ok": True,
         "data": {
-            "runner": runner_python().exists(),
-            "python": str(runner_python()),
+            "runner": py.exists(),
+            "python": str(py),
             "credential": cred,
             "plugin_dir": str(PLUGIN_DIR),
         },
@@ -179,8 +196,8 @@ async def search_post(request: Request):
     return await call_runner(
         "search", q,
         str(body.get("type") or "song"),
-        int(body.get("page") or 1),
-        int(body.get("num") or 20),
+        _as_int(body.get("page"), 1),
+        _as_int(body.get("num"), 20),
     )
 
 
@@ -220,7 +237,10 @@ async def like(request: Request):
     sid = body.get("id")
     if sid is None:
         return {"ok": False, "error": "id 不能为空"}
-    return await call_runner("like", int(sid), int(body.get("type") or 1))
+    sid_i = _as_int(sid, -1)
+    if sid_i < 0:
+        return {"ok": False, "error": f"id 不合法：{sid!r}"}
+    return await call_runner("like", sid_i, _as_int(body.get("type"), 1))
 
 
 @router.post("/unlike")
@@ -233,7 +253,10 @@ async def unlike(request: Request):
     sid = body.get("id")
     if sid is None:
         return {"ok": False, "error": "id 不能为空"}
-    return await call_runner("unlike", int(sid), int(body.get("type") or 1))
+    sid_i = _as_int(sid, -1)
+    if sid_i < 0:
+        return {"ok": False, "error": f"id 不合法：{sid!r}"}
+    return await call_runner("unlike", sid_i, _as_int(body.get("type"), 1))
 
 
 @router.get("/singer")
